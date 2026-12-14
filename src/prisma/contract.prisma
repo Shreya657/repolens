@@ -1,0 +1,41 @@
+// use prisma-8
+
+model Repo {
+  id              String     @id
+  owner           String
+  name            String
+  status          String     @default("queued")
+  issuesCount     Int        @default(0) @map("issues_count")
+  prsCount        Int        @default(0) @map("prs_count")
+  codeChunksCount Int        @default(0) @map("code_chunks_count")
+  lastSyncedAt    DateTime?  @map("last_synced_at")
+  errorMessage    String?    @map("error_message")
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       temporal.UpdatedAt @map("updated_at")
+  items           RepoItem[]
+
+  @@map("repos")
+}
+
+model RepoItem {
+  id            String              @id
+  repoId        String              @map("repo_id")
+  repo          Repo                @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  docType       String              @map("doc_type")
+  itemNumber    Int?                @map("item_number")
+  state         String?
+  title         String
+  body          String
+  author        String?
+  labels        String[]            @default([])
+  changedFiles  String[]            @default([]) @map("changed_files")
+  commentsCount Int                 @default(0) @map("comments_count")
+  htmlUrl       String              @map("html_url")
+  contentHash   String              @map("content_hash")
+  createdAt     DateTime?           @map("created_at")
+  updatedAt       temporal.UpdatedAt @map("updated_at")
+ embedding     pgvector.Vector(length: 384)
+ 
+  @@index([repoId, docType, state])
+  @@map("repo_items")
+}

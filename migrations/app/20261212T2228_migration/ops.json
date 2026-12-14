@@ -1,0 +1,265 @@
+[
+  {
+    "id": "schema.public",
+    "label": "Create schema \"public\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres"
+    },
+    "precheck": [],
+    "execute": [
+      {
+        "description": "Create schema \"public\"",
+        "sql": "CREATE SCHEMA IF NOT EXISTS \"public\"",
+        "params": []
+      }
+    ],
+    "postcheck": []
+  },
+  {
+    "id": "table.repo_items",
+    "label": "Create table \"repo_items\"",
+    "summary": "Creates table \"repo_items\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "repo_items"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"repo_items\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"repo_items\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"repo_items\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"repo_items\"",
+        "sql": "CREATE TABLE \"public\".\"repo_items\" (\n  \"author\" text,\n  \"body\" text NOT NULL,\n  \"changed_files\" text[] DEFAULT '{}' NOT NULL,\n  \"comments_count\" int4 DEFAULT 0 NOT NULL,\n  \"content_hash\" text NOT NULL,\n  \"created_at\" timestamptz(3),\n  \"doc_type\" text NOT NULL,\n  \"embedding\" vector(384) NOT NULL,\n  \"html_url\" text NOT NULL,\n  \"id\" text NOT NULL,\n  \"item_number\" int4,\n  \"labels\" text[] DEFAULT '{}' NOT NULL,\n  \"repo_id\" text NOT NULL,\n  \"state\" text,\n  \"title\" text NOT NULL,\n  \"updated_at\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"repo_items_changed_files_elem_not_null_e3d7c994\" CHECK (array_position(\"changed_files\", NULL) IS NULL),\n  CONSTRAINT \"repo_items_labels_elem_not_null_0c04ab5c\" CHECK (array_position(\"labels\", NULL) IS NULL)\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"repo_items\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"repo_items\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"repo_items\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.repos",
+    "label": "Create table \"repos\"",
+    "summary": "Creates table \"repos\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "repos"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"repos\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"repos\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"repos\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"repos\"",
+        "sql": "CREATE TABLE \"public\".\"repos\" (\n  \"code_chunks_count\" int4 DEFAULT 0 NOT NULL,\n  \"created_at\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"error_message\" text,\n  \"id\" text NOT NULL,\n  \"issues_count\" int4 DEFAULT 0 NOT NULL,\n  \"last_synced_at\" timestamptz(3),\n  \"name\" text NOT NULL,\n  \"owner\" text NOT NULL,\n  \"prs_count\" int4 DEFAULT 0 NOT NULL,\n  \"status\" text DEFAULT 'queued' NOT NULL,\n  \"updated_at\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"repos\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"repos\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"repos\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "index.repo_items.repo_items_repo_id_doc_type_state_idx_f7b24edb",
+    "label": "Create index \"repo_items_repo_id_doc_type_state_idx_f7b24edb\" on \"repo_items\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "repo_items_repo_id_doc_type_state_idx_f7b24edb",
+        "table": "repo_items"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"repo_items_repo_id_doc_type_state_idx_f7b24edb\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"repo_items_repo_id_doc_type_state_idx_f7b24edb\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"repo_items_repo_id_doc_type_state_idx_f7b24edb\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"repo_items_repo_id_doc_type_state_idx_f7b24edb\"",
+        "sql": "CREATE INDEX \"repo_items_repo_id_doc_type_state_idx_f7b24edb\" ON \"public\".\"repo_items\" (\"repo_id\", \"doc_type\", \"state\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"repo_items_repo_id_doc_type_state_idx_f7b24edb\" exists on \"repo_items\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"repo_items_repo_id_doc_type_state_idx_f7b24edb\"",
+          "i",
+          "I",
+          "\"public\".\"repo_items\"",
+          "btree",
+          "[\"repo_id\",\"doc_type\",\"state\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.repo_items.repo_items_repo_id_idx_069b1e10",
+    "label": "Create index \"repo_items_repo_id_idx_069b1e10\" on \"repo_items\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "repo_items_repo_id_idx_069b1e10",
+        "table": "repo_items"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"repo_items_repo_id_idx_069b1e10\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"repo_items_repo_id_idx_069b1e10\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"repo_items_repo_id_idx_069b1e10\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"repo_items_repo_id_idx_069b1e10\"",
+        "sql": "CREATE INDEX \"repo_items_repo_id_idx_069b1e10\" ON \"public\".\"repo_items\" (\"repo_id\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"repo_items_repo_id_idx_069b1e10\" exists on \"repo_items\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"repo_items_repo_id_idx_069b1e10\"",
+          "i",
+          "I",
+          "\"public\".\"repo_items\"",
+          "btree",
+          "[\"repo_id\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.repo_items.repo_items_repo_id_fkey",
+    "label": "Add foreign key \"repo_items_repo_id_fkey\" on \"repo_items\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "repo_items_repo_id_fkey",
+        "table": "repo_items"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"repo_items_repo_id_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "repo_items_repo_id_fkey",
+          "public",
+          "\"public\".\"repo_items\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"repo_items_repo_id_fkey\" on \"repo_items\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"repo_items_repo_id_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"repo_items\"\nADD CONSTRAINT \"repo_items_repo_id_fkey\"\nFOREIGN KEY (\"repo_id\")\nREFERENCES \"public\".\"repos\" (\"id\")\nON DELETE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"repo_items_repo_id_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "repo_items_repo_id_fkey",
+          "public",
+          "\"public\".\"repo_items\"",
+          "f",
+          "[\"repo_id\"]",
+          "\"public\".\"repos\"",
+          "[\"id\"]",
+          "c",
+          "a"
+        ]
+      }
+    ]
+  }
+]
