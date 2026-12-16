@@ -1,7 +1,15 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronUp, FileCheck2, Loader2 } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  FileCheck2,
+  Loader2,
+} from "lucide-react";
 
 interface TriageBriefProps {
   briefText: string;
@@ -19,8 +27,12 @@ export function TriageBrief({
   onCitationClick,
 }: TriageBriefProps) {
   const [isExpanded, setIsExpanded] = useState(true);
+  const [copied, setCopied] = useState(false);
 
-  // Automatically re-open whenever a new synthesis stream starts
+  const [mainBrief, maintainerComment] = briefText.split(
+    "---MAINTAINER_COMMENT---"
+  );
+
   useEffect(() => {
     if (isStreaming) setIsExpanded(true);
   }, [isStreaming]);
@@ -158,6 +170,9 @@ export function TriageBrief({
     return blocks;
   };
 
+  const trimmedMain = (mainBrief ?? "").trim();
+  const trimmedComment = (maintainerComment ?? "").trim();
+
   return (
     <section className="rounded-xl bg-zinc-900/70 border border-zinc-800 p-5">
       <div
@@ -206,12 +221,46 @@ export function TriageBrief({
 
       {isExpanded && (
         <div className="space-y-3">
-          {briefText ? (
-            renderStructuredBrief(briefText)
+          {trimmedMain ? (
+            renderStructuredBrief(trimmedMain)
           ) : (
             <span className="text-xs font-mono text-zinc-500">
               Reading verified evidence snippets...
             </span>
+          )}
+
+          {trimmedComment && (
+            <div className="mt-4 pt-4 border-t border-zinc-800/80 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
+                  GitHub Maintainer Comment Draft
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(trimmedComment);
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 2000);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] font-mono text-zinc-200 transition-colors"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="h-3 w-3 text-emerald-400" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3 w-3" />
+                      Copy Markdown
+                    </>
+                  )}
+                </button>
+              </div>
+              <pre className="p-3 rounded-lg bg-zinc-950/90 border border-zinc-800 text-xs text-zinc-300 font-mono whitespace-pre-wrap leading-relaxed">
+                {trimmedComment}
+              </pre>
+            </div>
           )}
         </div>
       )}

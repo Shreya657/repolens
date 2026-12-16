@@ -64,7 +64,6 @@ export function LandingHero({
 
   return (
     <div className="min-h-screen bg-[#09090b] text-zinc-100 flex flex-col justify-between selection:bg-emerald-500/20 selection:text-emerald-300">
-      {/* Subtle architectural grid backdrop */}
       <div
         className="pointer-events-none fixed inset-0 opacity-[0.035]"
         style={{
@@ -74,7 +73,6 @@ export function LandingHero({
         }}
       />
 
-      {/* Minimal Top Navigation */}
       <header className="relative z-10 max-w-5xl w-full mx-auto px-6 pt-7 flex items-center justify-between">
         <div className="flex items-center gap-2.5">
           <div className="h-7 w-7 rounded-md bg-zinc-900 border border-zinc-800 flex items-center justify-center">
@@ -84,7 +82,7 @@ export function LandingHero({
             repolens
           </span>
           <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-400">
-            hybrid-rrf
+           beta
           </span>
         </div>
 
@@ -98,7 +96,6 @@ export function LandingHero({
         </button>
       </header>
 
-      {/* Center Editorial Triage Launcher */}
       <main className="relative z-10 max-w-3xl w-full mx-auto px-6 py-16">
         <div className="space-y-4 mb-10">
           <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-zinc-900/90 border border-zinc-800 text-xs font-mono text-zinc-400">
@@ -116,7 +113,6 @@ export function LandingHero({
           </p>
         </div>
 
-        {/* Repository Target Selector */}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-xs font-mono text-zinc-500 mr-1">TARGET:</span>
@@ -152,7 +148,6 @@ export function LandingHero({
           </button>
         </div>
 
-        {/* Collapsible Repo Ingestion Bar */}
         {showIngestInput && (
           <form
             onSubmit={handleIngest}
@@ -175,7 +170,6 @@ export function LandingHero({
           </form>
         )}
 
-        {/* Live BullMQ Ingestion Status Pill */}
         {ingestProgress && (
           <div className="mb-4 px-3 py-2 rounded-lg bg-zinc-900/80 border border-emerald-500/30 flex items-center gap-2 text-xs font-mono text-emerald-300">
             <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
@@ -183,7 +177,6 @@ export function LandingHero({
           </div>
         )}
 
-        {/* Main Query Command Box */}
         <form
           onSubmit={handleSubmit}
           className="rounded-xl bg-zinc-900/80 border border-zinc-800 focus-within:border-zinc-600 transition-colors shadow-2xl shadow-black/50"

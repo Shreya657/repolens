@@ -1,10 +1,10 @@
 import "dotenv/config";
 import { Worker, Job } from "bullmq";
 import { createRedisConnection, redisPub } from "../lib/redis";
-import { fetchRepoP0Items, RawRepoItem } from "../lib/github";
+import { fetchRepoP0Items, fetchSingleRepoItem, RawRepoItem } from "../lib/github";
 import { embedBatch, toPgVector } from "../lib/embeddings";
 import { pgPool } from "../lib/pg";
-import type { IngestP0JobData } from "../lib/queue";
+import type { RepoIngestJobData } from "../lib/queue";
 
 const yieldEventLoop = () =>
   new Promise<void>((resolve) => setImmediate(resolve));
@@ -35,16 +35,13 @@ async function bulkUpsertItems(items: RawRepoItem[], vectors: number[][]) {
       placeholders.push(
         `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, $${base + 10}, $${base + 11}, $${base + 12}, $${base + 13}, $${base + 14}, $${base + 15}, $${base + 16}::vector)`
       );
-      values.push(
-        item.id,
-        item.repoId,
-        item.docType,
-        item.itemNumber,
+      values.push(item.id,item.repoId,item.docType,
+          item.itemNumber,
         item.state,
         item.title,
-        item.body,
+          item.body,
         item.author,
-        item.labels,
+          item.labels,
         item.changedFiles,
         item.commentsCount,
         item.htmlUrl,
@@ -52,8 +49,8 @@ async function bulkUpsertItems(items: RawRepoItem[], vectors: number[][]) {
         item.createdAt,
         item.updatedAt,
         toPgVector(vecSlice[i])
-      );
-    });
+      )
+    })
 
     await pgPool.query(
       `INSERT INTO repo_items (
@@ -63,27 +60,76 @@ async function bulkUpsertItems(items: RawRepoItem[], vectors: number[][]) {
       ) VALUES ${placeholders.join(", ")}
       ON CONFLICT (id) DO UPDATE SET
         state = EXCLUDED.state,
-        title = EXCLUDED.title,
-        body = EXCLUDED.body,
+         title = EXCLUDED.title,
+      body = EXCLUDED.body,
         labels = EXCLUDED.labels,
-        comments_count = EXCLUDED.comments_count,
+         changed_files = EXCLUDED.changed_files,
+          comments_count = EXCLUDED.comments_count,
         content_hash = EXCLUDED.content_hash,
-        updated_at = EXCLUDED.updated_at,
-        embedding = EXCLUDED.embedding`,
+           updated_at = EXCLUDED.updated_at,
+          embedding = EXCLUDED.embedding`,
       values
     );
   }
 }
 
-const worker = new Worker<IngestP0JobData>(
+const worker = new Worker<RepoIngestJobData>(
   "repo-ingest-p0",
-  async (job: Job<IngestP0JobData>) => {
-    const { owner, repo, forceFull } = job.data;
+  async (job: Job<RepoIngestJobData>) => {
+    //  Single-item real-time webhook path
+    if (job.data.kind === "upsert_item" || job.data.kind === "delete_item") {
+      const { kind, owner, repo, docType, itemNumber } = job.data;
+      const repoId = `${owner}/${repo}`
+      const itemId = `${repoId}#${docType}-${itemNumber}`;
+
+      const repoCheck = await pgPool.query(`SELECT id FROM repos WHERE id = $1`, [repoId]);
+      if (repoCheck.rowCount === 0) {
+        console.log(`[Worker] Ignoring webhook for untracked repo ${repoId}`);
+        return;
+      }
+
+      if (kind === "delete_item") {
+        await pgPool.query(`DELETE FROM repo_items WHERE id = $1`, [itemId]);
+        console.log(`[Worker] Webhook deleted ${itemId}`);
+      } else {
+        const item = await fetchSingleRepoItem(owner, repo, docType, itemNumber);
+        if (!item) return;
+
+        const existing = await pgPool.query(
+          `SELECT content_hash FROM repo_items WHERE id = $1`,
+          [item.id]
+        );
+        if (existing.rows[0]?.content_hash === item.contentHash) {
+          console.log(`[Worker] Skipping unchanged webhook item ${item.id}`);
+          return;
+        }
+
+        const [vector] = await embedBatch([item.embeddingText], 1);
+        await bulkUpsertItems([item], [vector]);
+        console.log(`[Worker] Webhook upserted ${item.id}`);
+      }
+
+      await pgPool.query(
+        `UPDATE repos
+         SET issues_count = (SELECT COUNT(*)::int FROM repo_items WHERE repo_id = $1 AND doc_type = 'issue'),
+             prs_count = (SELECT COUNT(*)::int FROM repo_items WHERE repo_id = $1 AND doc_type = 'pr'),
+             last_synced_at = NOW(),
+             updated_at = NOW()
+         WHERE id = $1`,
+        [repoId]
+      );
+      return;
+    }
+
+    // Full / Delta P0 sync path
+  const { owner, repo, forceFull } = job.data as Extract<
+      RepoIngestJobData,
+      { kind?: "full_p0" }
+    >;
     const repoId = `${owner}/${repo}`;
-    console.log(`[Worker] Starting P0 ingestion for ${repoId}`);
+    console.log(`[Worker] Starting ingestion for ${repoId}`);
 
     try {
-      //  Ensure repo row exists and mark indexing_p0
       const existingRepoRes = await pgPool.query(
         `SELECT last_synced_at FROM repos WHERE id = $1`,
         [repoId]
@@ -105,18 +151,16 @@ const worker = new Worker<IngestP0JobData>(
         message: lastSyncedAt
           ? `Fetching delta issues & PRs since ${lastSyncedAt.slice(0, 10)}...`
           : `Fetching recent issues & PRs from GitHub...`,
-        progress: 15,
+        progress: 20,
       });
 
-      // Fetch Issues & PRs from GitHub
       const fetchedItems = await fetchRepoP0Items(owner, repo, {
         maxPages: 2,
         since: lastSyncedAt,
       });
 
-      //  Filter out items whose content_hash hasn't changed
       const existingHashesRes = await pgPool.query(
-        `SELECT id, content_hash FROM repo_items WHERE repo_id = $1`,
+        `SELECT id, content_hash FROM repo_items WHERE repo_id = $1 AND doc_type <> 'code'`,
         [repoId]
       );
       const existingHashes = new Map<string, string>(
@@ -128,17 +172,16 @@ const worker = new Worker<IngestP0JobData>(
       );
 
       console.log(
-        `[Worker] ${repoId}: fetched ${fetchedItems.length}, changed/new ${itemsToEmbed.length}`
+        `[Worker] ${repoId} P0: fetched ${fetchedItems.length}, changed/new ${itemsToEmbed.length}`
       );
 
-      await publishProgress(repoId, {
-        status: "indexing_p0",
-        message: `Embedding ${itemsToEmbed.length} new/updated items locally...`,
-        progress: 45,
-      });
-
-      // Embed in 16-item batches while yielding to event loop so BullMQ lock renews
       if (itemsToEmbed.length > 0) {
+        await publishProgress(repoId, {
+          status: "indexing_p0",
+          message: `Embedding ${itemsToEmbed.length} new/updated issues & PRs...`,
+          progress: 55,
+        });
+
         const allVectors: number[][] = [];
         const SUB_BATCH = 16;
 
@@ -154,15 +197,18 @@ const worker = new Worker<IngestP0JobData>(
 
         await publishProgress(repoId, {
           status: "indexing_p0",
-          message: `Saving ${itemsToEmbed.length} vectors to PostgreSQL...`,
-          progress: 80,
+          message: `Saving ${itemsToEmbed.length} records to PostgreSQL...`,
+          progress: 85,
         });
 
-        // 5. Bulk upsert into repo_items (25 rows per query)
         await bulkUpsertItems(itemsToEmbed, allVectors);
       }
 
-      //  Recount totals & mark repo p0_ready
+      await pgPool.query(
+        `DELETE FROM repo_items WHERE repo_id = $1 AND doc_type = 'code'`,
+        [repoId]
+      );
+
       const countsRes = await pgPool.query(
         `SELECT
           COUNT(*) FILTER (WHERE doc_type = 'issue')::int AS issues_count,
@@ -206,8 +252,8 @@ const worker = new Worker<IngestP0JobData>(
   {
     connection: createRedisConnection(),
     concurrency: 1,
-    lockDuration: 120_000,
+    lockDuration: 180_000,
   }
 );
 
-console.log("[Worker] RepoLens P0 Ingestion Worker listening on Redis...");
+console.log("[Worker] RepoLens Ingestion Worker listening on Redis...");

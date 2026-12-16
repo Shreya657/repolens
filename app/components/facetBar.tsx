@@ -6,12 +6,15 @@ import type { FacetCounts } from "./types";
 
 interface FacetSidebarProps {
   facets: FacetCounts | null;
-  docType: "all" | "issue" | "pr";
+ 
+  docType: DocTypeFilter;
   stateFilter: "any" | "open" | "closed" | "merged";
-  onChangeDocType: (val: "all" | "issue" | "pr") => void;
+  onChangeDocType: (val: DocTypeFilter) => void;
   onChangeState: (val: "any" | "open" | "closed" | "merged") => void;
   onBackToLanding: () => void;
 }
+
+export type DocTypeFilter = "all" | "issue" | "pr" | "review";
 
 export function FacetSidebar({
   facets,
@@ -22,7 +25,7 @@ export function FacetSidebar({
   onBackToLanding,
 }: FacetSidebarProps) {
   const typeOptions: Array<{
-    id: "all" | "issue" | "pr";
+    id: DocTypeFilter;
     label: string;
     count?: number;
     icon: React.ReactNode;

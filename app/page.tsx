@@ -1,15 +1,26 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { GitBranch, Loader2, Plus, RefreshCw, Search, Terminal } from "lucide-react";
-import { FacetSidebar } from "./components/facetBar";
+import  { useCallback, useEffect, useRef, useState } from "react";
+import {
+  AlertCircle,
+  ArrowUpRight,
+  GitBranch,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Search,
+  Terminal,
+} from "lucide-react";
+import { FacetSidebar, type DocTypeFilter } from "./components/facetBar";
 import { TriageBrief } from "./components/triage";
 import { EvidenceCard } from "./components/evidencceCard";
-import type {
-  FacetCounts,
-  IngestProgress,
-  RepoRecord,
-  RetrievedItem,
+import {
+  classifySearchInput,
+  type FacetCounts,
+  type GitHubIssueDetail,
+  type IngestProgress,
+  type RepoRecord,
+  type RetrievedItem,
 } from "./components/types";
 import { LandingHero } from "./components/landing";
 
@@ -26,13 +37,17 @@ export default function RepoLensPage() {
 
   // Search & Facet state
   const [query, setQuery] = useState("");
-  const [docType, setDocType] = useState<"all" | "issue" | "pr">("all");
+  const [docType, setDocType] = useState<DocTypeFilter>("all");
   const [stateFilter, setStateFilter] = useState<"any" | "open" | "closed" | "merged">("any");
   const [results, setResults] = useState<RetrievedItem[]>([]);
   const [facets, setFacets] = useState<FacetCounts | null>(null);
   const [hasSufficientContext, setHasSufficientContext] = useState<boolean | null>(null);
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [isSearching, setIsSearching] = useState(false);
+
+  // URL Triage & Validation state
+  const [targetIssue, setTargetIssue] = useState<GitHubIssueDetail | null>(null);
+  const [inputError, setInputError] = useState<string | null>(null);
 
   // Streaming Groq synthesis state
   const [briefText, setBriefText] = useState("");
@@ -61,6 +76,47 @@ export default function RepoLensPage() {
     };
   }, [loadRepos]);
 
+  const executeTriageRef = useRef<
+    (
+      searchQuery: string,
+      overrideDocType?: DocTypeFilter,
+      overrideState?: "any" | "open" | "closed" | "merged"
+    ) => Promise<void>
+  >(async () => {});
+
+  const attachProgressStream = useCallback(
+    (repoId: string, rerunQuery?: string) => {
+      eventSourceRef.current?.close();
+      setIsIngesting(true);
+
+      const es = new EventSource(`/api/repos/progress?repoId=${encodeURIComponent(repoId)}`);
+      eventSourceRef.current = es;
+
+      es.onmessage = (event) => {
+        try {
+          const parsed: IngestProgress = JSON.parse(event.data);
+          setIngestProgress(parsed);
+          if (parsed.status === "p0_ready" || parsed.status === "error") {
+            es.close();
+            setIsIngesting(false);
+            loadRepos();
+            if (parsed.status === "p0_ready" && rerunQuery?.trim()) {
+              executeTriageRef.current(rerunQuery);
+            }
+          }
+        } catch {
+          // Ignore malformed SSE frame
+        }
+      };
+
+      es.onerror = () => {
+        es.close();
+        setIsIngesting(false);
+      };
+    },
+    [loadRepos]
+  );
+
   const handleIngestRepo = async (repoUrl: string) => {
     setIsIngesting(true);
     setIngestProgress({ status: "queued", message: `Queueing ${repoUrl}...` });
@@ -80,29 +136,7 @@ export default function RepoLensPage() {
 
       const repoId: string = data.repoId;
       setSelectedRepo(repoId);
-
-      eventSourceRef.current?.close();
-      const es = new EventSource(`/api/repos/progress?repoId=${encodeURIComponent(repoId)}`);
-      eventSourceRef.current = es;
-
-      es.onmessage = (event) => {
-        try {
-          const parsed: IngestProgress = JSON.parse(event.data);
-          setIngestProgress(parsed);
-          if (parsed.status === "p0_ready" || parsed.status === "error") {
-            es.close();
-            setIsIngesting(false);
-            loadRepos();
-          }
-        } catch {
-          // Ignore malformed SSE frame
-        }
-      };
-
-      es.onerror = () => {
-        es.close();
-        setIsIngesting(false);
-      };
+      attachProgressStream(repoId);
     } catch {
       setIngestProgress({ status: "error", message: "Network error starting sync." });
       setIsIngesting(false);
@@ -112,43 +146,92 @@ export default function RepoLensPage() {
   const executeTriage = useCallback(
     async (
       searchQuery: string,
-      overrideDocType?: "all" | "issue" | "pr",
+      overrideDocType?: DocTypeFilter,
       overrideState?: "any" | "open" | "closed" | "merged"
     ) => {
-      if (!selectedRepo || !searchQuery.trim()) return;
+      if (!searchQuery.trim()) return;
+
+      const classified = classifySearchInput(searchQuery);
+      if (classified.kind === "invalid_input") {
+        setQuery(searchQuery);
+        setInputError(classified.reason);
+        setTargetIssue(null);
+        setResults([]);
+        setBriefText("");
+        setHasSufficientContext(null);
+        setView("workbench");
+        return;
+      }
+
+      const isUrlMode = classified.kind === "valid_github_issue";
+      if (!isUrlMode && !selectedRepo) {
+        setInputError("Select or index a repository before running a plain-text search.");
+        setView("workbench");
+        return;
+      }
 
       const activeDocType = overrideDocType ?? docType;
       const activeState = overrideState ?? stateFilter;
 
+      setInputError(null);
       setQuery(searchQuery);
       setView("workbench");
       setIsSearching(true);
       setBriefText("");
       setIsStreamingBrief(false);
+      setTargetIssue(null);
 
       try {
-        const searchRes = await fetch("/api/search", {
+        const endpoint = isUrlMode ? "/api/triage-url" : "/api/search";
+        const payload = isUrlMode
+          ? {
+              issueUrl: searchQuery.trim(),
+              docType: activeDocType,
+              state: activeState,
+            }
+          : {
+              repoId: selectedRepo,
+              query: searchQuery,
+              docType: activeDocType,
+              state: activeState,
+              limit: 6,
+            };
+
+        const searchRes = await fetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            repoId: selectedRepo,
-            query: searchQuery,
-            docType: activeDocType,
-            state: activeState,
-            limit: 6,
-          }),
+          body: JSON.stringify(payload),
         });
 
-        const searchData = await searchRes.json()
-        if (searchData.autoSyncTriggered) {
+        const searchData = await searchRes.json();
+        if (!searchRes.ok) {
+          setInputError(searchData.error || "Triage request failed.");
+          setResults([]);
+          setHasSufficientContext(null);
+          setIsSearching(false);
+          return;
+        }
+
+        const activeIssue: GitHubIssueDetail | null = searchData.issue ?? null;
+        const activeRepoId = activeIssue?.repoId ?? selectedRepo;
+
+        if (activeIssue) {
+          setTargetIssue(activeIssue);
+          setSelectedRepo(activeIssue.repoId);
+          loadRepos();
+        }
+
+        if (searchData.autoSyncTriggered || searchData.autoQueued) {
           setIngestProgress({
             status: "queued",
-            message: `Index stale — delta-syncing latest updates for ${selectedRepo}...`,
+            message: searchData.autoQueued
+              ? `New repo detected — indexing ${activeRepoId} before triaging...`
+              : `Index stale — delta-syncing latest updates for ${activeRepoId}...`,
           });
-          attachProgressStream(selectedRepo, searchQuery);
+          attachProgressStream(activeRepoId, searchQuery);
         }
-        const items: RetrievedItem[] = searchData.results ?? [];
 
+        const items: RetrievedItem[] = searchData.results ?? [];
         setResults(items);
         setFacets(searchData.facets ?? null);
         setHasSufficientContext(Boolean(searchData.hasSufficientContext));
@@ -165,9 +248,10 @@ export default function RepoLensPage() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            repoId: selectedRepo,
+            repoId: activeRepoId,
             query: searchQuery,
             results: items,
+            targetIssue: activeIssue,
           }),
         });
 
@@ -184,13 +268,19 @@ export default function RepoLensPage() {
           if (done) break;
           setBriefText((prev) => prev + decoder.decode(value, { stream: true }));
         }
+      } catch {
+        setInputError("Network error communicating with RepoLens API.");
       } finally {
         setIsSearching(false);
         setIsStreamingBrief(false);
       }
     },
-    [selectedRepo, docType, stateFilter]
+    [selectedRepo, docType, stateFilter, attachProgressStream, loadRepos]
   );
+
+  useEffect(() => {
+    executeTriageRef.current = executeTriage;
+  }, [executeTriage]);
 
   const handleCitationClick = (srcNumber: number) => {
     setHighlightedSrc(srcNumber);
@@ -198,39 +288,6 @@ export default function RepoLensPage() {
     el?.scrollIntoView({ behavior: "smooth", block: "center" });
     setTimeout(() => setHighlightedSrc(null), 2200);
   };
-
-const attachProgressStream = useCallback(
-    (repoId: string, rerunQuery?: string) => {
-      eventSourceRef.current?.close();
-      setIsIngesting(true);
-
-      const es = new EventSource(`/api/repos/progress?repoId=${encodeURIComponent(repoId)}`);
-      eventSourceRef.current = es;
-
-      es.onmessage = (event) => {
-        try {
-          const parsed: IngestProgress = JSON.parse(event.data);
-          setIngestProgress(parsed);
-          if (parsed.status === "p0_ready" || parsed.status === "error") {
-            es.close();
-            setIsIngesting(false);
-            loadRepos();
-            if (parsed.status === "p0_ready" && rerunQuery?.trim()) {
-              executeTriage(rerunQuery);
-            }
-          }
-        } catch {
-          // Ignore malformed SSE frame
-        }
-      };
-
-      es.onerror = () => {
-        es.close();
-        setIsIngesting(false);
-      };
-    },
-    [loadRepos] // eslint-disable-line react-hooks/exhaustive-deps
-  );
 
   if (view === "landing") {
     return (
@@ -254,11 +311,11 @@ const attachProgressStream = useCallback(
       {/* Top Workbench Header */}
       <header className="sticky top-0 z-20 bg-[#09090b]/90 backdrop-blur border-b border-zinc-800/90">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setView("landing")}
-              className="flex items-center gap-2 hover:opacity-80 transition-opacity"
+              className="flex items-center gap-2 hover:opacity-80 transition-opacity shrink-0"
             >
               <div className="h-7 w-7 rounded-md bg-zinc-900 border border-zinc-800 flex items-center justify-center">
                 <Terminal className="h-3.5 w-3.5 text-emerald-400" />
@@ -269,29 +326,37 @@ const attachProgressStream = useCallback(
             <span className="text-zinc-700">/</span>
 
             {/* Active Repo Dropdown */}
-            <div className="flex items-center gap-1.5">
-              <GitBranch className="h-3.5 w-3.5 text-zinc-500" />
+            <div className="flex items-center gap-1.5 min-w-0">
+              <GitBranch className="h-3.5 w-3.5 text-zinc-500 shrink-0" />
               <select
                 value={selectedRepo}
                 onChange={(e) => {
                   setSelectedRepo(e.target.value);
                   setResults([]);
+                  setFacets(null);
                   setBriefText("");
+                  setTargetIssue(null);
+                  setInputError(null);
                   setHasSufficientContext(null);
                 }}
-                className="bg-zinc-900 border border-zinc-800 rounded-md px-2.5 py-1 text-xs font-mono text-zinc-200 focus:outline-none focus:border-zinc-600"
+                aria-label="Select indexed repository"
+                className="bg-zinc-900 border border-zinc-800 rounded-md px-2.5 py-1 text-xs font-mono text-zinc-200 focus:outline-none focus:border-zinc-600 max-w-[220px] sm:max-w-xs truncate"
               >
-                {repos.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.id} ({r.issues_count + r.prs_count})
-                  </option>
-                ))}
+                {repos.length === 0 ? (
+                  <option value="">No indexed repositories</option>
+                ) : (
+                  repos.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.id} ({r.issues_count} issues · {r.prs_count} PRs)
+                    </option>
+                  ))
+                )}
               </select>
 
               <button
                 type="button"
                 onClick={() => setShowAddRepo((v) => !v)}
-                className="p-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:border-zinc-700 transition-colors"
+                className="p-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:border-zinc-700 transition-colors shrink-0"
                 title="Index another GitHub repository"
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -301,7 +366,7 @@ const attachProgressStream = useCallback(
                 type="button"
                 disabled={isIngesting || !selectedRepo}
                 onClick={() => handleIngestRepo(selectedRepo)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-xs font-mono text-zinc-400 hover:text-zinc-100 hover:border-zinc-700 disabled:opacity-40 transition-colors"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-xs font-mono text-zinc-400 hover:text-zinc-100 hover:border-zinc-700 disabled:opacity-40 transition-colors shrink-0"
                 title="Delta-sync latest GitHub issues & PRs"
               >
                 <RefreshCw className={`h-3 w-3 ${isIngesting ? "animate-spin text-emerald-400" : ""}`} />
@@ -312,9 +377,9 @@ const attachProgressStream = useCallback(
 
           {/* Live Worker Progress Pill */}
           {ingestProgress && (
-            <div className="hidden sm:flex items-center gap-2 px-2.5 py-1 rounded-md bg-zinc-900 border border-emerald-500/30 text-[11px] font-mono text-emerald-300">
+            <div className="hidden sm:flex items-center gap-2 px-2.5 py-1 rounded-md bg-zinc-900 border border-emerald-500/30 text-[11px] font-mono text-emerald-300 shrink-0">
               {isIngesting && <Loader2 className="h-3 w-3 animate-spin" />}
-              <span>{ingestProgress.message}</span>
+              <span className="max-w-xs truncate">{ingestProgress.message}</span>
             </div>
           )}
         </div>
@@ -381,8 +446,11 @@ const attachProgressStream = useCallback(
             <input
               type="text"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={`Search issues & PRs in ${selectedRepo}...`}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                if (inputError) setInputError(null);
+              }}
+              placeholder={`Paste a GitHub issue/PR URL or search ${selectedRepo || "repository"}...`}
               className="flex-1 bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
             />
             <button
@@ -393,6 +461,41 @@ const attachProgressStream = useCallback(
               {isSearching ? "Searching..." : "Triage"}
             </button>
           </form>
+
+          {/* Strict URL / Input Validation Error Banner */}
+          {inputError && (
+            <div className="rounded-xl bg-red-950/40 border border-red-500/40 px-4 py-3 flex items-center gap-2.5 text-xs text-red-200">
+              <AlertCircle className="h-4 w-4 text-red-400 shrink-0" />
+              <span>{inputError}</span>
+            </div>
+          )}
+
+          {/* Live GitHub Target Issue/PR Context Card */}
+          {targetIssue && (
+            <div className="rounded-xl bg-zinc-900/60 border border-zinc-800 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5 min-w-0">
+                <div className="flex items-center gap-2 text-[11px] font-mono text-emerald-400">
+                  <span>
+                    TRIAGING LIVE {targetIssue.isPullRequest ? "PR" : "ISSUE"} #
+                    {targetIssue.issueNumber}
+                  </span>
+                  <span className="text-zinc-500">· {targetIssue.repoId}</span>
+                </div>
+                <div className="text-sm font-medium text-zinc-100 truncate">
+                  {targetIssue.title}
+                </div>
+              </div>
+              <a
+                href={targetIssue.htmlUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-xs font-mono text-zinc-400 hover:text-zinc-100 shrink-0"
+              >
+                Open on GitHub
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </a>
+            </div>
+          )}
 
           {/* Grounded AI Triage Brief */}
           <TriageBrief

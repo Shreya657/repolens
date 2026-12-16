@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { ArrowUpRight, CircleDot, GitMerge, GitPullRequest, MessageSquare } from "lucide-react";
 import type { RetrievedItem } from "./types";
 
@@ -51,7 +50,6 @@ export function EvidenceCard({ item, index, highlighted }: EvidenceCardProps) {
           : "bg-zinc-900/45 border-zinc-800/90 hover:border-zinc-700"
       }`}
     >
-      {/* Top Metadata Row */}
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded bg-zinc-800 text-zinc-200 border border-zinc-700">
@@ -75,7 +73,6 @@ export function EvidenceCard({ item, index, highlighted }: EvidenceCardProps) {
           </span>
         </div>
 
-        {/* Retrieval Signal Breakdown (No raw RRF clutter) */}
         <div className="flex items-center gap-2 text-[11px] font-mono text-zinc-500">
           {item.semanticRank !== null && <span>sem #{item.semanticRank}</span>}
           {item.keywordRank !== null && <span>· kw #{item.keywordRank}</span>}
@@ -91,19 +88,16 @@ export function EvidenceCard({ item, index, highlighted }: EvidenceCardProps) {
         </div>
       </div>
 
-      {/* Title */}
       <h3 className="text-sm font-medium text-zinc-100 leading-snug mb-1.5">
         <a href={item.htmlUrl} target="_blank" rel="noreferrer" className="hover:underline">
           {item.title}
         </a>
       </h3>
 
-      {/* Clean Body Excerpt */}
       <p className="text-xs text-zinc-400 line-clamp-3 leading-relaxed mb-3">
         {item.body || "No description body provided."}
       </p>
 
-      {/* Bottom Footer: Author, Labels, Comments */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500">
         <div className="flex flex-wrap items-center gap-1.5">
           {item.author && <span className="font-mono">@{item.author}</span>}
