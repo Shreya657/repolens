@@ -106,7 +106,7 @@ Thanks for reporting this! Looking through repository history, here is what rela
       Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
     },
     body: JSON.stringify({
-      model: "openai/gpt-oss-20b",
+      model: "openai/gpt-oss-120b",
       temperature: 0.15,
       max_tokens: 850,
       stream: true,
